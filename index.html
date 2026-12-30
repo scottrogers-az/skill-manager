@@ -1,1 +1,137 @@
-
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Skill Manager</title>
+<style>
+*{box-sizing:border-box}body{background:#f6f4ed;color:#183b36;font:17px/1.48 system-ui;margin:0}header{background:#123e38;color:#fff;padding:32px 0}section,main{width:min(1100px,92%);margin:auto}h1{font:normal clamp(34px,5vw,54px) Georgia;margin:6px 0}header small{letter-spacing:2px;color:#fad694}button,input,select{font:inherit;border:1px solid #b7c8c1;background:white;color:#153e37;border-radius:9px;padding:11px 16px;min-width:0}button,summary,select{cursor:pointer}button{background:#186258;color:white;border:0;font-weight:600}button:hover{filter:brightness(1.13)}button:disabled{opacity:.6}#refresh{background:#ffda96;color:#233d35}#choose{background:transparent;border:1px solid #aac6ba}.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}header p{margin:8px 0 20px}#status{margin:18px 0 0;color:#cce7dc;font-size:15px}#stats{margin:20px 0;font-weight:600}input{flex:1 1 300px}#cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:18px;margin:20px 0}article{display:flex;flex-direction:column;background:white;padding:22px;border:1px solid #dddcd3;border-radius:14px;overflow-wrap:anywhere;box-shadow:0 3px 6px #173f3606}h2{font: bold 25px Georgia;margin:10px 0}p{margin:6px 0 14px}article small{font-weight:650;color:#25675e}.warn,#warnings{color:#8a3e0b}details{font-size:15px;margin:10px 0 16px}summary{font-weight:600}article .row{margin-top:auto;padding-top:10px}article button+button{color:#18584e;background:#e9f2ef}footer{font-size:15px;margin:24px 0 40px}li{margin-bottom:8px}#msg{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#173c36;color:white;border-radius:10px;padding:12px 20px}#msg:empty{display:none}
+</style>
+<header><section><small>LOCAL COLLECTION</small><h1 id=heading style="overflow-wrap:anywhere">Skill Manager</h1>
+<div class=row><label for=owner>Display name</label><input id=owner maxlength=60 placeholder="Your name (optional)" autocomplete=off><button id=save>Save name</button></div>
+<p id=feedback role=status style="font-size:15px;color:#cce7dc">Saved in this browser when available. Clear the field and save to remove your name.</p>
+<p>Keep your skill ZIPs and SKILL.md folders together. Click <b>Refresh Skills</b>, select your skills folder and allow read access. Your files stay on this computer.</p>
+<div class=row><button id=refresh>↻ Refresh Skills</button><button id=choose>Choose another folder</button><input hidden id=files type=file webkitdirectory multiple></div>
+<div id=status role=status>Ready for your first scan. The six sample prompts are available below.</div></section></header>
+<main><div id=stats></div><div id=warnings></div><div class=row><input id=q type=search aria-label="Search skills" placeholder="Search by task, name or file…"><select id=filter aria-label="Filter results"><option value="">All entries</option><option value=local>Local skills</option><option value=review>Needs review</option><option value=copies>Multiple copies</option><option value=shortcut>Prompts only</option></select></div>
+<div id=cards></div><footer><details><summary>What does this check?</summary>
+<p>Reads SKILL.md files and standard ZIPs in the selected folder and its subfolders. The folder picker may say “Upload.” This offline page sends nothing, executes no skill code and changes no files. Use Chrome for repeat scans. After reopening, you may need to select the folder again.</p>
+<p>Names are grouped without regard to case. Matching copies have the same instruction text. Supporting files can differ. The scan checks common references under assets, references and scripts by filename only. It does not verify installation, full backup integrity or whether other skills are missing from your computer.</p>
+<p>Only scan a dedicated skill folder. Encrypted, split, ZIP64 and unusual compression formats may need unpacking. Limits per ZIP are 100 MB compressed and 150 MB expanded. Nested ZIPs are read two levels deep. Instructions are limited to 2 MB. The last summary is saved in this browser when allowed. Refresh to check changes.</p></details></footer></main><div id=msg role=status></div>
+<script>
+'use strict'
+const $=id=>document.getElementById(id), presets=[["Ink wash \u00b7 watercolor", "Vintage Heirloom Wash", "Apply Vintage Heirloom Wash to the background of my uploaded photo. Use fine ink lines, muted watercolor and feathered edges on ivory paper. Preserve the original box and engraving. Add a natural contact shadow. Use 7:5."], ["Change the background or lettering", "Wine box photo", "Use my uploaded box photo. Keep the exact box, proportions, finger joints and camera angle. Place it on a coffee table in a Christmas living room with a soft shadow."], ["House drawing \u00b7 laser engraving", "Pencil Sketch", "Convert my uploaded house photo into a sharp black-and-white pencil sketch for laser engraving. Preserve proportions, darken the outlines and keep fine architectural details clear."], ["Closing gift \u00b7 Welcome Home", "Realtor Mockup", "Place a black-and-white pencil sketch of this house on the photographed box front. Leave the joints clear. Set Welcome Home in two right-aligned lines on the sliding lid. Use #836863 for the engraving and a 7:5 frame."], ["Close-ups \u00b7 winery lighting", "Vintage Cinematic Detail", "Apply Vintage Cinematic Detail to my original box photo. Create six separate 7:5 images with detail crops, soft winery backgrounds, balanced neutral-warm light and a subtle vignette. Keep the photographed product intact."], ["Write a better prompt", "perfect-prompt-v2-creator-v2", "Use perfect-prompt-v2-creator-v2. Ask me what I want to accomplish, then give me two ready-to-use prompts side by side."]];
+let folder, data=null, timer;
+const key='portable-manager-v1', decoder=new TextDecoder();
+function el(tag,str,cls=''){let n=document.createElement(tag);n.textContent=str;n.className=cls;return n}
+function message(t){$('msg').textContent=t;clearTimeout(timer);timer=setTimeout(()=>$('msg').textContent='',2300)}
+function copy(label,str){let b=el('button',label);b.onclick=async()=>{try{await navigator.clipboard.writeText(str);message('Copied to clipboard')}catch{prompt('Press Ctrl+C or ⌘C to copy',str)}};return b}
+function personalize(name){
+$('owner').value=name
+document.title=$('heading').textContent=name?name+'’s Skill Manager':'Skill Manager'
+}
+try{personalize(localStorage.getItem(key+'-owner')||'')}catch{}
+$('save').onclick=()=>{
+const name=$('owner').value.trim()
+personalize(name)
+try{
+if(name)localStorage.setItem(key+'-owner',name)
+else localStorage.removeItem(key+'-owner')
+$('feedback').textContent=name?'Name saved in this browser. Clear and save to remove it.':'Name removed.'
+}catch{$('feedback').textContent='Storage unavailable. This change applies until you close the page.'}
+}
+$('owner').onkeydown=e=>{if(e.key==='Enter')$('save').click()}
+function draw(){
+let entries=new Map(presets.map(([title,name,prompt])=>[name.toLowerCase(),{title,name,prompt,list:[]}]))
+for(let r of data?.rows||[]){let k=r.name.toLowerCase();if(!entries.has(k))entries.set(k,{name:r.name,title:'Local skill',prompt:'Use the '+r.name+' skill. My task is …',list:[]});entries.get(k).list.push(r)}
+let cards=$('cards'),w=$('warnings');cards.replaceChildren();w.replaceChildren()
+let count=0,review=0,shown=0,dup=0;
+for(let e of entries.values()){
+let a=e.list,n=a.length,conflict=new Set(a.map(r=>r.hash)).size>1,issue=conflict||a.some(r=>r.note);
+if(n)count++;if(issue)review++;if(n>1)dup++
+let f=$('filter').value
+if(f&&!({local:n,review:issue,copies:n>1,shortcut:!n})[f])continue
+if(!$('q').value.toLowerCase().trim().split(/\s+/).every(t=>JSON.stringify(e).toLowerCase().includes(t)))continue
+shown++
+let card=el('article',''),label=n?'Local SKILL.md'+(n>1?' · '+n+(conflict?' copies with different instructions':' matching copies'):''):data?'Prompt only · no local match':'Sample prompt · unscanned'
+card.append(el('small',label,issue?'warn':''),el('h2',e.title==='Local skill'?e.name:e.title),el('b',e.name===e.title||e.title==='Local skill'?'':e.name))
+if(issue)card.append(el('strong',conflict?'Review versions before choosing a copy.':'Review file details below.','warn'))
+if(a[0]?.desc)card.append(el('p',a[0].desc))
+card.append(el('p',e.prompt))
+if(n){let d=el('details','');d.open=issue;d.append(el('summary','File details'));for(let r of a){d.append(el('div',r.path));if(conflict)d.append(el('small','Instruction ID '+r.hash.slice(0,8)));if(r.note)d.append(el('div',r.note,'warn'))}card.append(d)}
+let buttons=el('div','','row');buttons.append(copy('Copy prompt',e.prompt),copy('Copy name',e.name));card.append(buttons);cards.append(card)
+}
+if(!shown)cards.append(el('p','No matches. Try another word or choose All entries.'))
+$('stats').textContent=data?count+' local skills  ·  '+dup+' with multiple copies  ·  '+review+' to review  ·  '+(entries.size-count)+' prompts only':'6 sample prompts'
+if(data){$('status').textContent=data.folder+'  ·  Last scan '+new Date(data.time).toLocaleString()+'  ·  '+data.zips+' ZIPs checked';if(data.errors.length){let d=el('details','');d.open=true;d.append(el('summary',data.errors.length+' scan issues'));for(let s of data.errors)d.append(el('div',s));w.append(d)}}
+}
+const crcTable=Array.from({length:256},(_,i)=>{for(let n=0;n<8;n++)i=i&1?0xedb88320^(i>>>1):i>>>1;return i>>>0})
+function crc(bytes){let c=-1;for(let b of bytes)c=crcTable[(c^b)&255]^(c>>>8);return (~c)>>>0}
+function zip(buf){
+let v=new DataView(buf),u=i=>v.getUint16(i,true),l=i=>v.getUint32(i,true),end=buf.byteLength-22
+while(end>=Math.max(0,buf.byteLength-65557)&&l(end)!==0x06054b50)end--
+if(end<0||l(end)!==0x06054b50||u(end+4)||u(end+10)===65535)throw Error('Unsupported or damaged ZIP')
+let pos=l(end+16),out=[],total=0
+for(let j=0;j<u(end+10);j++){
+if(l(pos)!==0x02014b50)throw Error('Invalid ZIP directory')
+let flags=u(pos+8),method=u(pos+10),check=l(pos+16),size=l(pos+20),raw=l(pos+24),len=u(pos+28),offset=l(pos+42),path=decoder.decode(new Uint8Array(buf,pos+46,len)).replaceAll('\\','/')
+pos+=46+len+u(pos+30)+u(pos+32)
+if(path.endsWith('/'))continue
+if((total+=raw)>150000000)throw Error('Expanded ZIP exceeds limit')
+out.push({path,size:raw,async read(){
+if(flags&1||![0,8].includes(method)||l(offset)!==0x04034b50)throw Error('Encrypted or unsupported ZIP entry')
+let bytes=new Uint8Array(buf,offset+30+u(offset+26)+u(offset+28),size)
+if(method===8){let reader=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(),p=0;bytes=new Uint8Array(raw)
+while(true){let {done,value}=await reader.read();if(done)break;if(p+value.length>raw){await reader.cancel();throw Error('Invalid ZIP size')}bytes.set(value,p);p+=value.length}if(p!==raw)throw Error('Incomplete ZIP entry')}
+if(bytes.length!==raw||crc(bytes)!==check)throw Error('ZIP checksum mismatch')
+return bytes.slice().buffer}})
+}return out}
+function info(text,path){
+let head=text.match(/^---[ \t]*\n([\s\S]*?)\n---[ \t]*(?:\n|$)/)?.[1]||''
+function field(k){let m=head.match(new RegExp('^'+k+':[ \\t]*(.*(?:\\n[ \\t]+.*)*)','m'));return (m?.[1]||'').replace(/^[>|][-+]?\s*/,'').replace(/\s+/g,' ').trim().replace(/^(['"])(.*)\1$/,'$2')}
+let name=field('name'),desc=field('description'),note=[]
+if(!name||!desc)note.push('Check name and description in SKILL.md.')
+return {name:name||path.split('/').at(-2)||'Unnamed skill',desc:desc.slice(0,500),note}}
+async function scan(files,name){
+let result={rows:[],errors:[],zips:0,folder:name,time:Date.now()},budget=400000000
+async function visit(items,prefix='',depth=0){
+items=items.filter(f=>!/(^|\/)(__MACOSX|\.[^/]+)(\/|$)/.test(f.path))
+let names=new Set(items.map(x=>x.path)),before=result.rows.length
+for(let item of items){
+let path=item.path,full=prefix+path,z=/\.zip$/i.test(path)
+if(!z&&!/(^|\/)skill\.md$/i.test(path))continue
+try{
+if(item.handle){let file=await item.handle.getFile();item.size=file.size;item.read=()=>file.arrayBuffer()}
+if(item.size>(z?100000000:2000000)||(budget-=item.size)<0)throw Error('Scan size limit reached')
+if(z){if(depth>2)throw Error('Too many nested ZIPs')
+result.zips++;await visit(zip(await item.read()),full+' → ',depth+1);continue}
+let text=decoder.decode(await item.read()).replace(/\r\n?/g,'\n').trim()
+if(!text)throw Error('Empty instructions')
+let {name,desc,note}=info(text,path),base=path.slice(0,-8)
+for(let ref of new Set(text.match(/\b(?:assets|references|scripts)\/[\w./-]+\.[a-zA-Z0-9]+/g)||[]))if(!names.has(base+ref))note.push('Check missing file: '+ref)
+let hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))),n=>n.toString(16).padStart(2,'0')).join('')
+result.rows.push({name,desc,note:note.join(' '),hash,path:full})
+}catch(e){result.errors.push(full+' — '+e.message)}
+}
+if(depth&&before===result.rows.length)result.errors.push(prefix.slice(0,-3)+' — no readable SKILL.md')
+}
+await visit(files);return result}
+async function walk(dir,out,prefix=''){
+for await(let h of dir.values()){if(h.name.startsWith('.')||h.name==='__MACOSX')continue
+let path=prefix+h.name
+if(h.kind==='directory')await walk(h,out,path+'/')
+else out.push({path,handle:h})}}
+async function run(get){
+$('refresh').disabled=$('choose').disabled=true
+let old=$('status').textContent;$('status').textContent='Reading local skills…'
+try{let [items,name]=await get();data=await scan(items,name);$('q').value=$('filter').value='';draw();try{localStorage.setItem(key,JSON.stringify(data))}catch{message('Scan complete. Refresh again after reopening.')}}
+catch(e){$('status').textContent=old;if(e.name!=='AbortError'){folder=null;$('status').textContent='Scan failed. Try selecting the folder again. '+e.message+' · '+old}}
+finally{$('refresh').disabled=$('choose').disabled=false}}
+function pick(change){
+if(!window.showDirectoryPicker){$('files').click();return}
+run(async()=>{let dir=folder;if(change||!dir||await dir.requestPermission({mode:'read'})!=='granted')dir=await window.showDirectoryPicker({mode:'read',id:'local-skills'})
+let list=[];await walk(dir,list);folder=dir;return [list,dir.name]})}
+$('files').onchange=()=>{let list=Array.from($('files').files);if(!list.length)return
+run(()=>[list.map(f=>({path:f.webkitRelativePath.split('/').slice(1).join('/'),size:f.size,read:()=>f.arrayBuffer()})),list[0].webkitRelativePath.split('/')[0]]);$('files').value=''}
+$('refresh').onclick=()=>pick(false);$('choose').onclick=()=>pick(true)
+$('q').oninput=$('filter').onchange=draw
+try{data=JSON.parse(localStorage.getItem(key))}catch{}
+draw()
+</script></html>
